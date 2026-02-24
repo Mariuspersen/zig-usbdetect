@@ -1,0 +1,13 @@
+.{
+    .name = .zig_usbdetect,
+    .version = "0.0.0",
+    .fingerprint = 0xfe581fd2c9db7005,
+    .minimum_zig_version = "0.16.0-dev.2471+e9eadee00",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "README.md",
+    },
+}
