@@ -41,6 +41,11 @@ pub fn init(
     };
 }
 
+pub fn deinit(self: *Self) void {
+    _ = w.UnregisterClassA(CLASS_NAME, self.wc.hInstance);
+    _ = w.DestroyWindow(self.hwnd);
+}
+
 pub fn listen(self: *Self) !void {
     self.hwnd = w.CreateWindowA(
         CLASS_NAME,

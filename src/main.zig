@@ -3,6 +3,7 @@ const detect = @import("usbdetect");
 
 pub fn main(init: std.process.Init) !void {
     var listener = detect.init(init.io,init.gpa,handleDrive);
+    defer listener.deinit();
     var listen = try init.io.concurrent(
         detect.listen,
         .{
