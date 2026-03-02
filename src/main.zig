@@ -1,84 +1,71 @@
 const std = @import("std");
-const driveLetter = @import("driveLetter.zig");
+const detect = @import("usbdetect");
 
-const Io = std.Io;
+pub fn main(init: std.process.Init) !void {
+    var listener = detect.init(init.io,init.gpa,handleDrive);
+    var listen = try init.io.concurrent(
+        detect.listen,
+        .{
+            &listener,
+        },
+    );
+    listen.await(init.io) catch |e| {
+        printError(init.io, e);
+    };
+}
 
-const w = @cImport({
-    @cInclude("windows.h");
-    @cInclude("dbt.h");
-});
-
-const DriveLetter = driveLetter.get();
-
-fn handleDrive(dl: DriveLetter) !void {
-    const alloc = std.heap.smp_allocator;
-    var threaded = std.Io.Threaded.init_single_threaded;
-    const io = threaded.io();
-
-    const path = try std.mem.join(
+fn handleDrive(io: std.Io, alloc: std.mem.Allocator, dl: detect.DriveLetter) void {
+    const path = std.mem.join(
         alloc,
         "",
         &.{ @tagName(dl), ":", std.fs.path.sep_str },
-    );
+    ) catch |e| {
+        printError(io, e);
+        return;
+    };
     defer alloc.free(path);
-    
-    var dir = try std.Io.Dir.openDirAbsolute(
+    var dir = std.Io.Dir.openDirAbsolute(
         io,
         path,
         .{ .iterate = true },
-    );
+    ) catch |e| {
+        printError(io, e);
+        return;
+    };
     defer dir.close(io);
 
-    var walker = try dir.walk(alloc);
+    var walker = dir.walk(alloc) catch |e| {
+        printError(io, e);
+        return;
+    };
     defer walker.deinit();
 
-    const buffer = try alloc.alloc(u8, 1024);
+    const buffer = alloc.alloc(u8, 1024) catch |e| {
+        printError(io, e);
+        return;
+    };
     defer alloc.free(buffer);
 
     var stdout_writer = std.Io.File.stdout().writer(io, buffer);
     const stdout = &stdout_writer.interface;
 
-    while (try walker.next(io)) |entry| {
-        try stdout.print("{s}\n", .{entry.path});
+    while (walker.next(io) catch |e| {
+        printError(io, e);
+        return;
+    }) |entry| {
+        stdout.print("{s}\n", .{entry.path}) catch |e| {
+            printError(io, e);
+            return;
+        };
     }
-    try stdout.flush();
+    stdout.flush() catch |e| {
+        printError(io, e);
+        return;
+    };
 }
 
-fn WndProc(hwnd: [*c]w.HWND__, msg: c_uint, wp: c_ulonglong, lp: c_longlong) callconv(.c) c_longlong {
-    if (msg == w.WM_DEVICECHANGE and
-        wp == w.DBT_DEVICEARRIVAL)
-    blk: {
-        const ptr: usize = @bitCast(lp);
-        const vol: w.PDEV_BROADCAST_VOLUME = @ptrFromInt(ptr);
-        if (vol.*.dbcv_devicetype != w.DBT_DEVTYP_VOLUME) break :blk;
-        const dl: DriveLetter = @enumFromInt(vol.*.dbcv_unitmask);
-        handleDrive(dl) catch {};
-    }
-    return w.DefWindowProcA(hwnd, msg, wp, lp);
-}
-
-pub fn main(init: std.process.Init) !void {
-    var wc = std.mem.zeroes(w.WNDCLASS);
-    wc.lpfnWndProc = WndProc;
-    wc.lpszClassName = "UsbMonitorClass";
-    _ = w.RegisterClassA(&wc);
-    _ = init;
-
-    const hwnd = w.CreateWindowA(
-        "UsbMonitorClass",
-        "USB Monitor",
-        0,
-        0,
-        0,
-        0,
-        0,
-        null,
-        null,
-        null,
-        null,
-    );
-    var msg: w.MSG = undefined;
-    while (w.GetMessageA(&msg, hwnd, 0, 0) == w.TRUE) {
-        _ = w.DispatchMessageA(&msg);
-    }
+fn printError(io: std.Io, e: anyerror) void {
+    var buffer: [64]u8 = undefined;
+    var lstderr = io.lockStderr(&buffer, null) catch return;
+    lstderr.file_writer.interface.print("ERROR: {any}\n", .{e}) catch return;
 }

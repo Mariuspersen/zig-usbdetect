@@ -1,8 +1,4 @@
-const Self = @This();
-
 const std = @import("std");
-const Type = std.builtin.Type;
-const EnumField = Type.EnumField;
 
 pub fn get() type {
     const info = @typeInfo(c_ulong);
